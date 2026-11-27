@@ -1,30 +1,56 @@
 #!/bin/bash
 #SBATCH --job-name=diag_wgan
+#SBATCH --account=aalaeddini_391_0003
+#SBATCH --partition=short
 #SBATCH --nodes=1
-#SBATCH --ntasks-per-node=8
-#SBATCH --gres=gpu:8
+#SBATCH --ntasks-per-node=2
+#SBATCH --gres=gpu:2
 #SBATCH --cpus-per-task=16
-#SBATCH --time=24:00:00
-#SBATCH --output=logs/%x_%j.out
-#SBATCH --error=logs/%x_%j.err
+#SBATCH --time=00:20:00
+#SBATCH --output=logs/%x-%j.out
+#SBATCH --error=logs/%x-%j.err
+
 set -euo pipefail
 
-# Activate a Python environment with requirements installed BEFORE submission;
-# Slurm exports it by default. Override these with sbatch --export=ALL,VAR=value.
-: "${DATA_DIR:?Set DATA_DIR to an extracted Tiny ImageNet or CelebA parent directory}"
-: "${OUT_DIR:?Set OUT_DIR to persistent checkpoint storage}"
+REPO_DIR="${REPO_DIR:-$HOME/SIGReg_GAN}"
+DATA_DIR="${DATA_DIR:-${SCRATCH:?Set SCRATCH or DATA_DIR}/gan_data}"
+OUT_DIR="${OUT_DIR:-${SCRATCH:?Set SCRATCH or OUT_DIR}/GAN_CHECKPOINTS}"
+
 ARM="${ARM:-sigreg}"
-DATASET="${DATASET:-tiny_imagenet}"
-STEPS="${STEPS:-20000}"
-REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DATASET="${DATASET:-celeba}"
+SEED="${SEED:-0}"
+STEPS="${STEPS:-2}"
+
+if [[ ! -f "$REPO_DIR/train.py" ]]; then
+    echo "Cannot find $REPO_DIR/train.py" >&2
+    exit 2
+fi
+
+if [[ ! -f "$DATA_DIR/celeba/list_eval_partition.txt" &&
+      ! -f "$DATA_DIR/list_eval_partition.txt" ]]; then
+    echo "Cannot find CelebA under DATA_DIR=$DATA_DIR" >&2
+    echo "Set DATA_DIR to your gan_data directory or the celeba directory itself." >&2
+    exit 2
+fi
+
+mkdir -p "$OUT_DIR"
 cd "$REPO_DIR"
+
 export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-16}"
 export PYTHONUNBUFFERED=1
-# One Slurm task per GPU; Lightning detects Slurm ranks and initializes DDP.
-srun --kill-on-bad-exit=1 python train.py \
-  --dataset "$DATASET" --data-dir "$DATA_DIR" --outdir "$OUT_DIR" \
-  --arm "$ARM" --seed "${SEED:-0}" --steps "$STEPS" \
-  --devices 8 --num-nodes 1 --batch-size "${BATCH_PER_GPU:-32}" \
-  --workers "${WORKERS_PER_GPU:-8}" --optimizer "${OPTIMIZER:-muon}" \
-  --generator "${GENERATOR:-resnet64}" --critic "${CRITIC:-diag_affine_resnet64}" \
-  --resume
+
+srun --kill-on-bad-exit=1 python "$REPO_DIR/train.py" \
+    --dataset "$DATASET" \
+    --data-dir "$DATA_DIR" \
+    --outdir "$OUT_DIR" \
+    --arm "$ARM" \
+    --seed "$SEED" \
+    --steps "$STEPS" \
+    --devices 2 \
+    --num-nodes 1 \
+    --batch-size "${BATCH_PER_GPU:-64}" \
+    --workers "${WORKERS_PER_GPU:-4}" \
+    --optimizer "${OPTIMIZER:-muon}" \
+    --generator "${GENERATOR:-resnet64}" \
+    --critic "${CRITIC:-diag_affine_resnet64}" \
+    --resume
