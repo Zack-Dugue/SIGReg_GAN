@@ -39,6 +39,9 @@ cd "$REPO_DIR"
 export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-16}"
 export PYTHONUNBUFFERED=1
 
+module load miniforge
+conda activate SIGRegGAN
+
 srun --kill-on-bad-exit=1 python "$REPO_DIR/train.py" \
     --dataset "$DATASET" \
     --data-dir "$DATA_DIR" \
